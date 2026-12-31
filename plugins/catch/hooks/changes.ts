@@ -4,7 +4,7 @@ import { isKept, isWindows } from './paths'
 // Claude mostly edits through the shell, so after each command the folders it named are checked for files that really changed.
 
 const KINDS = 'ts|tsx|js|jsx|mjs|cjs|py|sh|sql|swift|kt|java|rb|go|rs|html|css|scss|vue|svelte|yml|yaml|toml|json|cs|cpp|c|h|php|dart|ps1'
-const SKIP = ['node_modules', 'dist', 'build', 'out', 'coverage', 'Pods', 'DerivedData', '__pycache__', 'vendor', '.*']
+const SKIP = ['node_modules', 'dist', 'build', 'out', 'coverage', 'Pods', 'DerivedData', '__pycache__', 'vendor', 'obj', 'venv', 'site-packages', '.*']
 const PRIVATE = new Set(['Library', 'Documents', 'Desktop', 'Downloads', 'Movies', 'Music', 'Pictures', 'Applications', 'Public'])
 
 /** Claude often works in a second copy of a project, kept in a hidden folder inside it. For every check here, that copy is the project. */
@@ -24,7 +24,7 @@ export const isProject = (path: string, home: string, own = '') => {
   const isOpen = isHome && !(isWindows(home) ? isKept(steps[0] ?? '') : PRIVATE.has(steps[0] ?? '')), parts = isHome && isWindows(home) && /^onedrive/i.test(steps[0] ?? '') ? steps.slice(1) : steps
   return parts.length >= (isOpen ? 1 : parts[0] === 'Volumes' ? 3 : 2) && (isOpen || isOwn) && !parts.some(p => p.startsWith('.'))
 }
-export const isCode = (path: string) => new RegExp(`\\.(${KINDS})$`).test(path) && !flat(path).split('/').some(p => p.startsWith('.') || SKIP.includes(p))
+export const isCode = (path: string) => new RegExp(`\\.(${KINDS})$`).test(path) && !flat(path).split('/').some(p => p.startsWith('.') || SKIP.includes(p)) && !/\/bin\/(Debug|Release)\//.test(path)
 
 /** A file or folder that could hold a key or a password. He never opens one. */
 export const isSecret = (path: string) =>
