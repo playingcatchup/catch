@@ -7,8 +7,12 @@ import type { Art, Pose } from './catch'
 import { CATCH_UP, isAboutCatch, isSaid, lately, changedSince, foldersIn, isCode, isProject, newWork, readChanged, WHEN, worthReading } from './changes'
 import type { Changed } from './changes'
 import { dig, DUG, why } from './dig'
+import { tidy, tidyCommand } from './paths'
+import { speaker, trySound } from './speaker'
+import type { Speaker } from './speaker'
 import { ask, check, draw, RULES, SCHEMA } from './story'
 import { clip, codeIn, join, own, voiced } from './voice'
+import { changedOn, place } from './windows'
 
 // Catch in the right panel. He sits there with no assignment while changes pile up, and he can be called: right-click
 // anything, or open him and he asks "This one?".
@@ -18,13 +22,14 @@ const PANE = 'catch'
 const NIGHT = '#171b36'
 // The Mac's own voice: the backup for when Catch's real one (voice.ts) can't be made. Not every Mac has this one.
 const VOICE = 'Daniel'
-/** Why the Mac reads a story, on the "Ready" screen. */
-const WHY_MAC: Record<string, string> = {
-  asked: 'The Mac reads this one.',
-  no_code: 'The Mac reads this one. For my real voice, type /catch code and your invite.',
-  bad_code: 'Your invite code doesn\'t work any more, so the Mac reads this one.',
-  day_limit: 'That\'s all my voice for today, so the Mac reads this one.',
-  month_limit: 'My voice is used up for this month, so the Mac reads this one.',
+/** Why the computer reads a story, on the "Ready" screen. */
+const WHY_MAC: Record<string, (it: string) => string> = {
+  asked: it => `${it[0]!.toUpperCase()}${it.slice(1)} reads this one.`,
+  no_code: it => `${it[0]!.toUpperCase()}${it.slice(1)} reads this one. For my real voice, type /catch code and your invite.`,
+  bad_code: it => `Your invite code doesn't work any more, so ${it} reads this one.`,
+  day_limit: it => `That's all my voice for today, so ${it} reads this one.`,
+  month_limit: it => `My voice is used up for this month, so ${it} reads this one.`,
+  no_sound: it => `I can't play my own voice here, so ${it} reads this one.`,
 }
 
 const screen = atom({ plugin: 'catch', key: 'now' } as const, { v: 'idle' } as Screen, { shape: 'now-1' })
@@ -37,9 +42,17 @@ const isMuted = atom({ plugin: 'catch', key: 'isMuted' } as const, false)
 let speaking: AbortController | undefined
 let making: AbortController | undefined
 let home = ''
-/** He looks for changes with the Mac's own tools and speaks through its speakers, so for now it's Macs only. */
-let isMac = true
-const MAC_ONLY = 'Catch only works on a Mac for now.'
+/** Where he's running. He finds files and speaks in each one's own way (windows.ts, speaker.ts); anywhere else he can't. */
+let system: 'mac' | 'windows' | undefined = 'mac'
+const NOT_HERE = 'Catch only works on Mac and Windows for now. In WSL, start a normal Windows chat instead.'
+/** On Windows: his voice has played here once since the app started, so it needn't be tried before every story. */
+let isHeard = false
+const computer = () => (system === 'windows' ? 'your PC' : 'the Mac')
+/** The folder this chat is open in, spelled as every check here reads it. */
+async function here($: EngineInterface): Promise<string> {
+  const cwd = await $.session.cwd()
+  return system === 'windows' ? ((await place($, cwd, home))?.path ?? tidy(cwd, home)) : cwd
+}
 /** This chat's project folders, newest first. */
 let folders: string[] = []
 
@@ -154,7 +167,7 @@ async function explain($: EngineInterface, a: Ask) {
     let what = '', around = asText(recent.slice(-16))
     if (a.by === 'catch-up') {
       const since = now.upTo ? await talk($, { after: now.upTo }) : [], code: { path: string; text: string }[] = []
-      for (const path of worthReading(now.files)) {
+      for (const path of worthReading(now.files, home)) {
         const text = await $.fs.read(path).then(String, () => '')
         if (text) code.push({ path, text })
       }
@@ -167,7 +180,7 @@ async function explain($: EngineInterface, a: Ask) {
       const row = a.text.length < 40 ? recent.find(m => m.uuid === a.row || (a.text && m.uuid && a.row?.includes(m.uuid)))?.text : undefined
       what = row ? (a.text ? `${row}\n\n(They right-clicked on: ${a.text})` : row) : a.text || (lastByClaude(recent)?.text ?? '')
     } else {
-      const cwd = await $.session.cwd(), found = await dig($, a.text, asText(recent, 9000), home, isProject(cwd, home, cwd) ? [cwd, ...folders] : folders, mine.signal)
+      const cwd = await here($), found = await dig($, a.text, asText(recent, 9000), home, isProject(cwd, home, cwd) ? [cwd, ...folders] : folders, mine.signal)
       if (!isMine()) return
       if (!found) return void (await go($, { v: 'failed', why: 'lost' }))
       what = `The person asked: "${a.text}"\n\nWhat was found:\n${found.slice(0, 16000)}`
@@ -205,10 +218,14 @@ async function giveVoice($: EngineInterface, signal: AbortSignal): Promise<strin
   // Recorded and still in hand, or already settled that the Mac reads it.
   if (story.voice === 'mac' || (story.voice && says.every(clip))) return `${story.voice} voice`
   await go($, { v: 'work', said: '', isDigging: false, isVoicing: true })
-  const trouble = await voiced($, says, !story.voice)
+  // On Windows his voice may not play at all. That's found out first, so a story nobody would hear is never paid for.
+  const deaf = system === 'windows' && !isHeard ? await trySound($) : ''
+  isHeard = !deaf
+  if (signal.aborted) return 'stopped'
+  const trouble = deaf ? 'no_sound' : await voiced($, says, !story.voice)
   if (signal.aborted) return 'stopped'
   if (trouble || !story.voice) await keep($, now => (now ? { ...now, voice: trouble ? 'mac' : 'catch', whyMac: trouble || undefined } : now))
-  return trouble ? `Mac voice, because: ${trouble}` : 'his voice'
+  return trouble ? `the computer's voice, because: ${trouble}${deaf && ` (${deaf})`}` : 'his voice'
 }
 /** The Mac reads a line, in whatever voice it has. */
 async function macSays($: EngineInterface, say: string, signal: AbortSignal) {
@@ -218,6 +235,11 @@ async function macSays($: EngineInterface, say: string, signal: AbortSignal) {
     if (signal.aborted) throw error
     await $.audio.speak(say, { signal })
   }
+}
+/** What he speaks through. On Windows it's held open for the length of a story, and closing it is what stops him. */
+async function mouth($: EngineInterface, signal: AbortSignal): Promise<Speaker> {
+  if (system === 'windows') return speaker($, signal)
+  return { play: mp3 => $.audio.play({ base64: mp3, mime: 'audio/mpeg' }, { signal }), say: words => macSays($, words, signal), close: () => {} }
 }
 
 /** An invite code, wherever it was typed: saves it and says how that went. Anything else is something to explain. */
@@ -240,8 +262,10 @@ async function tell($: EngineInterface, from = 0) {
   const { signal } = mine
   await giveVoice($, signal)
   if (signal.aborted) return
-  const story = await read($, told)
+  const story = await read($, told), voice = (await read($, isMuted)) ? undefined : await mouth($, signal).catch(() => undefined)
   let isHis = story?.voice === 'catch' && story.parts.every(p => clip(p.say))
+  // Whatever ends this, a story heard out or a tap on Stop, nothing is left running behind it.
+  signal.addEventListener('abort', () => voice?.close(), { once: true })
   for (const [part, { say }] of (story?.parts ?? []).entries()) {
     if (part < from) continue
     if (signal.aborted) return
@@ -249,15 +273,19 @@ async function tell($: EngineInterface, from = 0) {
     try {
       if (await read($, isMuted)) await $.clock.sleep(seconds(say) * 1000, { signal })
       else {
-        if (isHis) await $.audio.play({ base64: clip(say)!, mime: 'audio/mpeg' }, { signal }).catch(() => { isHis = false })
-        if (!isHis && !signal.aborted) await macSays($, say, signal)
+        if (!voice) throw new Error('no sound')
+        if (isHis) await voice.play(clip(say)!).catch(() => { isHis = false })
+        if (!isHis && !signal.aborted) await voice.say(say)
       }
       await $.clock.sleep(350, { signal })
     } catch {
       if (signal.aborted) return
+      // Nothing was heard, so the words go on the screen.
+      await update($, screen, (now): Screen => (now.v === 'tell' ? { ...now, isSilent: true } : now))
       await $.clock.sleep(seconds(say) * 1000).catch(() => {})
     }
   }
+  voice?.close()
   if (signal.aborted) return
   // Heard to the end: only now does it come off the pile. A file that changed again meanwhile stays on it.
   const heard = story?.covers
@@ -277,6 +305,20 @@ async function greet($: EngineInterface) {
   await go($, { v: story && !story.isHeard ? 'ready' : 'ask' })
 }
 
+/** What Catch can tell whoever is helping from far away: nothing about the person's work, and no folder names. */
+async function checkup($: EngineInterface): Promise<string> {
+  const { version } = JSON.parse(String(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`))) as { version: string }
+  const opened = (await $.store.get('lastOpen')) as { isPlaced: boolean; why: string; surfaces: string[] } | undefined, made = (await $.store.get('lastMade')) as { how: string; seconds: number } | undefined
+  const sound = system === 'windows' ? (await trySound($)) || 'plays' : 'the Mac\'s own', hasCode = !!(await $.store.get('code'))
+  return [
+    `Catch ${version}, Claude Code ${(await $.session.version()).version}, ${system}`,
+    `Sound: ${sound}`,
+    `Invite: ${hasCode ? 'saved' : 'none'}`,
+    `Panel: ${opened ? (opened.isPlaced ? 'opened' : `didn't open, ${opened.why}`) + ` (${opened.surfaces.join(', ') || 'nothing on screen'})` : 'not opened yet'}`,
+    `Last story: ${made ? `${made.how}, ${made.seconds} seconds` : 'none yet'}`,
+  ].join('\n').replace(/(?:[A-Za-z]:)?[\\/][^\s"'(),:]+[\\/][^\s"'(),:]*/g, 'a folder')
+}
+
 /* ---------- counting ---------- */
 
 const EDITS = new Set(['Edit', 'Write', 'NotebookEdit'])
@@ -292,21 +334,30 @@ async function add($: EngineInterface, changed: Changed[]) {
   }, { lasts: 'transcript' })
 }
 async function edited($: EngineInterface, file: string) {
+  if (system === 'windows') {
+    const now = await place($, file, home)
+    return add($, [[now?.path ?? tidy(file, home), now?.at ?? Date.now() / 1000]])
+  }
   const ran = await $.process.run([...WHEN, file], { timeoutMs: 3000 }).catch(() => ({ stdout: '' })), changed = readChanged(ran.stdout)
   await add($, changed.length ? changed : [[file, Date.now() / 1000]])
 }
 /** The folders that are really there: a command can name one it deletes, or only prints. A file stands for its folder. */
 async function standing($: EngineInterface, paths: string[], cwd: string) {
   if (!paths.length) return []
+  if (system === 'windows') {
+    const real = (await Promise.all(paths.map(p => place($, p, home)))).flatMap(p => (p ? [p.isFolder ? p.path : p.path.slice(0, p.path.lastIndexOf('/'))] : []))
+    return [...new Set(real)].filter(p => isProject(p, home, cwd)).slice(0, 6)
+  }
   const ran = await $.process.run(['/usr/bin/stat', '-L', '-f', '%HT|%N', ...paths], { timeoutMs: 3000 })
   const real = ran.stdout.split('\n').filter(Boolean).map(l => { const path = l.slice(l.indexOf('|') + 1); return l.startsWith('Directory|') ? path : path.slice(0, path.lastIndexOf('/')) })
   return [...new Set(real)].filter(p => isProject(p, home, cwd)).slice(0, 6)
 }
 async function look($: EngineInterface, command: string, since: number) {
   if (!home) return
-  const cwd = await $.session.cwd(), named = await standing($, foldersIn(command, home, cwd), cwd), at = named.length ? named : isProject(cwd, home, cwd) ? [cwd] : []
+  const cwd = await here($), named = await standing($, foldersIn(system === 'windows' ? tidyCommand(command, home) : command, home, cwd), cwd), at = named.length ? named : isProject(cwd, home, cwd) ? [cwd] : []
   if (!at.length) return
   folders = [...new Set([...at, ...folders])].slice(0, 12)
+  if (system === 'windows') return add($, await changedOn($, at, since))
   const ran = await $.process.run(changedSince(at, Math.ceil((Date.now() - since) / 1000) + 1), { timeoutMs: 6000 })
   await add($, readChanged(ran.stdout))
 }
@@ -316,10 +367,14 @@ export const register: Register = on => {
 
   on('session.start', async ($, e, next) => {
     const { platform } = await $.session.info()
-    isMac = platform === undefined || platform === 'macos'
+    system = platform === undefined || platform === 'macos' ? 'mac' : platform === 'windows' ? 'windows' : undefined
+    if (system === 'windows') {
+      home = tidy((await $.env.get('USERPROFILE')) ?? '')
+      if (!/^[A-Z]:\/./.test(home)) system = undefined
+    }
     await $.command.register({ name: 'catch', description: 'Call Catch, to explain something' })
-    if (!isMac) return next(e)
-    home = [$.plugin.root, await $.session.cwd()].map(p => p.match(/^\/Users\/[^/]+/)?.[0]).find(Boolean) ?? ''
+    if (!system) return next(e)
+    if (system === 'mac') home = [$.plugin.root, await $.session.cwd()].map(p => p.match(/^\/Users\/[^/]+/)?.[0]).find(Boolean) ?? ''
     for (const name of ART) {
       try {
         art[name] = (await $.fs.read(`${$.plugin.root}/assets/catch/${name}.webp`, { as: 'bytes' })).base64
@@ -360,14 +415,16 @@ export const register: Register = on => {
     const call = e as { tool: string; file_path?: string; notebook_path?: string; command?: string }, since = Date.now(), ran = await next(e)
     const file = EDITS.has(call.tool) ? (call.file_path ?? call.notebook_path) : undefined
     if (file && ran.deny === undefined && !('isError' in ran && ran.isError)) alone(edited($, file))
-    else if (call.tool === 'Bash' && call.command) alone(look($, call.command, since))
+    else if ((call.tool === 'Bash' || call.tool === 'PowerShell') && call.command) alone(look($, call.command, since))
 
     return ran
   }).catch((_, e, next) => next(e))
 
   on('command.run', { command: 'catch' }, async ($, e) => {
-    if (!isMac) return { text: MAC_ONLY, isTextDisplayOnly: true }
-    const about = String((e as { args?: string }).args ?? '').trim(), invite = await takeCode($, about)
+    if (!system) return { text: NOT_HERE, isTextDisplayOnly: true }
+    const about = String((e as { args?: string }).args ?? '').trim()
+    if (/^check$/i.test(about)) return { text: await checkup($), isTextDisplayOnly: true }
+    const invite = await takeCode($, about)
     if (invite) return { text: invite, isTextDisplayOnly: true }
     if (!about) await greet($)
     const { isPlaced } = await bring($, 'command')
@@ -391,7 +448,7 @@ export const register: Register = on => {
   // Right-click anything Claude wrote. It answers at once: a slow answer would leave the row out of the menu.
   on('ui.render', { component: 'ContextMenu' }, ($, e, next) => {
     const { selection, code, row } = e.props, text = (selection?.text ?? code?.text ?? '').trim()
-    if (!isMac || (!text && row?.component !== 'AssistantMessage')) return next(e)
+    if (!system || (!text && row?.component !== 'AssistantMessage')) return next(e)
     const { Button } = $.ui.resolve(e)
 
     return (
@@ -454,7 +511,7 @@ export const register: Register = on => {
     }
     if (now.v === 'work' && now.isVoicing) {
       return frame(work(art, false), 'Catch, clearing his throat', 'One moment', 'I\'m getting my voice ready.',
-        quiet('mac', 'Use the Mac\'s voice', async () => { stop(); await keep($, t => (t ? { ...t, voice: 'mac', whyMac: 'asked' } : t)); await go($, { v: 'ready' }) }))
+        quiet('mac', `Use ${computer()}'s voice`, async () => { stop(); await keep($, t => (t ? { ...t, voice: 'mac', whyMac: 'asked' } : t)); await go($, { v: 'ready' }) }))
     }
     if (now.v === 'work') {
       return frame(work(art, now.isDigging), 'Catch, working at his laptop', 'On it', now.isDigging ? `“${now.said.slice(0, 160)}”. I'll read the old code first, so give me a minute or two.` : 'This takes me about a minute. Keep working.',
@@ -462,7 +519,7 @@ export const register: Register = on => {
     }
     if (now.v === 'ready' && story) {
       const long = Math.round(story.parts.reduce((all, p) => all + seconds(p.say), 0))
-      return frame(peek(art, 'wink'), 'Catch, winking over a finished page', 'Ready', `${long} seconds, with pictures.${story.voice === 'mac' && !muted ? ` ${WHY_MAC[story.whyMac ?? ''] ?? 'My voice didn\'t come through, so the Mac reads this one.'}` : ''}`,
+      return frame(peek(art, 'wink'), 'Catch, winking over a finished page', 'Ready', `${long} seconds, with pictures.${story.voice === 'mac' && !muted ? ` ${WHY_MAC[story.whyMac ?? '']?.(computer()) ?? `My voice didn't come through, so ${computer()} reads this one.`}` : ''}`,
         <Button key="show" variant="primary" onPress={() => { alone(tell($)) }}>Show me</Button>, quiet('later', 'Later', () => { alone(go($, { v: 'idle' })) }))
     }
     if (now.v === 'tell' && story) {
@@ -474,7 +531,7 @@ export const register: Register = on => {
           </Box>
           <Box width="100%" justifyContent="center"><Svg key="picture" source={draw(part, now.take)} alt={part.say} /></Box>
           <Svg key="face" source={face(art, POSES[now.part] ?? 'curious', true)} alt="Catch, talking" width={170} height={170} />
-          {muted && <Text key="caption" color="#dfe4fa">{part.say}</Text>}
+          {(muted || now.isSilent) && <Text key="caption" color="#dfe4fa">{part.say}</Text>}
           <Box flexDirection="row" gap="md">
             {quiet('sound', muted ? 'Sound on' : 'Sound off', async () => {
               await update($, isMuted, () => !muted)
