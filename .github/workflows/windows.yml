@@ -1,0 +1,56 @@
+name: windows
+on:
+  push:
+    branches: [windows]
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install -g @anthropic-ai/claude-code@2.1.358
+      - name: how things are spelled
+        shell: pwsh
+        run: |
+          mkdir "$HOME/probe folder" | Out-Null; "const a = 1" | Set-Content "$HOME/probe folder/a.ts"
+          cmd /c mklink /J "$HOME\probe-junction" "$HOME\probe folder"
+          claude --version
+          cd $HOME
+          $null | claude --plugin-dir "$env:GITHUB_WORKSPACE\test\probe" -p "/probe"
+      - name: today's tests, on Windows
+        if: always()
+        shell: pwsh
+        run: |
+          mkdir w, w/test | Out-Null; Copy-Item -Recurse plugins/catch/* w; Copy-Item -Recurse plugins/catch/.claude-plugin w; Copy-Item test/*.tsx w/test
+          claude plugin validate .; claude plugin test w 2>&1 | Select-Object -Last 25
+      - name: added from GitHub, with and without git
+        if: always()
+        shell: pwsh
+        run: |
+          claude plugin install catch --marketplace playingcatchup/catch; claude plugin list
+          $null | claude -p "/catch"
+          claude plugin uninstall catch@playingcatchup; claude plugin marketplace remove playingcatchup
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'Git' }) -join ';'
+          (Get-Command git -ErrorAction SilentlyContinue) ?? 'git is gone'
+          claude plugin install catch --marketplace playingcatchup/catch; claude plugin list
+  sound:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: sound with no speakers
+        shell: powershell
+        run: .\test\probe\sound.ps1
+      - uses: LABSN/sound-ci-helpers@v1
+        continue-on-error: true
+      - name: sound with a virtual speaker, recorded
+        shell: powershell
+        run: |
+          pip install --quiet sounddevice numpy
+          python -c "import sounddevice as s; print(s.query_devices())"
+          $rec = Start-Process python -ArgumentList 'test\probe\hear.py' -PassThru -NoNewWindow
+          Start-Sleep 3
+          .\test\probe\sound.ps1
+          $rec.WaitForExit()
