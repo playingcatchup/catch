@@ -70,6 +70,7 @@ test('Windows: he counts what Claude writes, by hand or from either shell, once 
   await $.tool.call({ tool: 'PowerShell', command: 'cd C:\\Users\\Someone\\shop; dotnet format' } as any); await settle(60)
   expect(await words(ui)).toContain('2 changes')
   write(`${WIN}/shop/src/deep.py`); write(`${WIN}/shop/node_modules/x.js`); write(`${WIN}/shop/.next/y.js`)
+  for (const no of ['.env', 'README.md', 'obj/Debug/made.cs', 'bin/Debug/net9/shop.deps.json', 'bin/Debug/shop.dll', 'venv/Lib/site-packages/pip/x.py']) write(`${WIN}/shop/${no}`)
   await $.tool.call({ tool: 'Bash', command: 'cd /c/Users/Someone/shop && ./gen' } as any); await settle(60)
   expect(await words(ui)).toContain('3 changes')
   expect(log.ran).toEqual([])

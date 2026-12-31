@@ -45,8 +45,9 @@ let home = ''
 /** Where he's running. He finds files and speaks in each one's own way (windows.ts, speaker.ts); anywhere else he can't. */
 let system: 'mac' | 'windows' | undefined = 'mac'
 const NOT_HERE = 'Catch only works on Mac and Windows for now. In WSL, start a normal Windows chat instead.'
-/** On Windows: his voice has played here once since the app started, so it needn't be tried before every story. */
-let isHeard = false
+/** On Windows: whether his voice plays here. Tried while he works on a story, so nobody waits for it; once it has worked, not again. */
+let isHeard = false, hearing: Promise<string> | undefined
+const tryHearing = ($: EngineInterface) => (hearing = trySound($).then(trouble => { isHeard = !trouble; return trouble }))
 const computer = () => (system === 'windows' ? 'your PC' : 'the Mac')
 /** The folder this chat is open in, spelled as every check here reads it. */
 async function here($: EngineInterface): Promise<string> {
@@ -161,6 +162,7 @@ async function explain($: EngineInterface, a: Ask) {
     }
   }
   await go($, { v: 'work', said: a.by === 'words' ? a.text : '', isDigging: a.by === 'words' })
+  if (system === 'windows' && !isHeard && (await $.store.get('code')) && !(await read($, isMuted))) void tryHearing($)
   const began = Date.now(), note = (how: string) => $.store.set('lastMade', { by: a.by, how, seconds: Math.round((Date.now() - began) / 1000) })
   try {
     const now = await read($, pile), recent = await talk($, { last: 160 })
@@ -219,8 +221,7 @@ async function giveVoice($: EngineInterface, signal: AbortSignal): Promise<strin
   if (story.voice === 'mac' || (story.voice && says.every(clip))) return `${story.voice} voice`
   await go($, { v: 'work', said: '', isDigging: false, isVoicing: true })
   // On Windows his voice may not play at all. That's found out first, so a story nobody would hear is never paid for.
-  const deaf = system === 'windows' && !isHeard ? await trySound($) : ''
-  isHeard = !deaf
+  const deaf = system === 'windows' && !isHeard && (await $.store.get('code')) ? await (hearing ?? tryHearing($)) : ''
   if (signal.aborted) return 'stopped'
   const trouble = deaf ? 'no_sound' : await voiced($, says, !story.voice)
   if (signal.aborted) return 'stopped'
@@ -264,28 +265,31 @@ async function tell($: EngineInterface, from = 0) {
   if (signal.aborted) return
   const story = await read($, told), voice = (await read($, isMuted)) ? undefined : await mouth($, signal).catch(() => undefined)
   let isHis = story?.voice === 'catch' && story.parts.every(p => clip(p.say))
-  // Whatever ends this, a story heard out or a tap on Stop, nothing is left running behind it.
+  // A tap on Stop closes it at once, mid-word.
   signal.addEventListener('abort', () => voice?.close(), { once: true })
-  for (const [part, { say }] of (story?.parts ?? []).entries()) {
-    if (part < from) continue
-    if (signal.aborted) return
-    await update($, screen, (now): Screen => ({ v: 'tell', part, take: now.v === 'tell' ? now.take + 1 : 1 }))
-    try {
-      if (await read($, isMuted)) await $.clock.sleep(seconds(say) * 1000, { signal })
-      else {
-        if (!voice) throw new Error('no sound')
-        if (isHis) await voice.play(clip(say)!).catch(() => { isHis = false })
-        if (!isHis && !signal.aborted) await voice.say(say)
-      }
-      await $.clock.sleep(350, { signal })
-    } catch {
+  try {
+    for (const [part, { say }] of (story?.parts ?? []).entries()) {
+      if (part < from) continue
       if (signal.aborted) return
-      // Nothing was heard, so the words go on the screen.
-      await update($, screen, (now): Screen => (now.v === 'tell' ? { ...now, isSilent: true } : now))
-      await $.clock.sleep(seconds(say) * 1000).catch(() => {})
+      await update($, screen, (now): Screen => ({ v: 'tell', part, take: now.v === 'tell' ? now.take + 1 : 1 }))
+      try {
+        if (await read($, isMuted)) await $.clock.sleep(seconds(say) * 1000, { signal })
+        else {
+          if (!voice) throw new Error('no sound')
+          if (isHis) await voice.play(clip(say)!).catch(() => { isHis = false })
+          if (!isHis && !signal.aborted) await voice.say(say)
+        }
+        await $.clock.sleep(350, { signal })
+      } catch {
+        if (signal.aborted) return
+        // Nothing was heard, so the words go on the screen.
+        await update($, screen, (now): Screen => (now.v === 'tell' ? { ...now, isSilent: true } : now))
+        await $.clock.sleep(seconds(say) * 1000).catch(() => {})
+      }
     }
+  } finally {
+    voice?.close()
   }
-  voice?.close()
   if (signal.aborted) return
   // Heard to the end: only now does it come off the pile. A file that changed again meanwhile stays on it.
   const heard = story?.covers
@@ -309,7 +313,7 @@ async function greet($: EngineInterface) {
 async function checkup($: EngineInterface): Promise<string> {
   const { version } = JSON.parse(String(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`))) as { version: string }
   const opened = (await $.store.get('lastOpen')) as { isPlaced: boolean; why: string; surfaces: string[] } | undefined, made = (await $.store.get('lastMade')) as { how: string; seconds: number } | undefined
-  const sound = system === 'windows' ? (await trySound($)) || 'plays' : 'the Mac\'s own', hasCode = !!(await $.store.get('code'))
+  const sound = system === 'windows' ? (await tryHearing($)) || 'plays' : 'the Mac\'s own', hasCode = !!(await $.store.get('code'))
   return [
     `Catch ${version}, Claude Code ${(await $.session.version()).version}, ${system}`,
     `Sound: ${sound}`,
@@ -369,7 +373,8 @@ export const register: Register = on => {
     const { platform } = await $.session.info()
     system = platform === undefined || platform === 'macos' ? 'mac' : platform === 'windows' ? 'windows' : undefined
     if (system === 'windows') {
-      home = tidy((await $.env.get('USERPROFILE')) ?? '')
+      const at = tidy((await $.env.get('USERPROFILE')) ?? '')
+      home = (await place($, at, ''))?.path ?? at
       if (!/^[A-Z]:\/./.test(home)) system = undefined
     }
     await $.command.register({ name: 'catch', description: 'Call Catch, to explain something' })

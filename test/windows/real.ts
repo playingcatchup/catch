@@ -58,7 +58,7 @@ async function sound($: EngineInterface, isDeaf: boolean) {
   const stop = new AbortController(), [box, open] = await timed(() => speaker($, stop.signal)), { base64 } = await $.fs.read(`${$.plugin.root}/assets/tone.mp3`, { as: 'bytes' })
   const heard = async (run: Promise<void>) => { const [e, took] = await timed(() => run.then(() => '', error => String(error))); return { e, took } }
   const tone = await heard(box.play(base64))
-  ok(`a clip: opened in ${open} ms, over after ${tone.took} ms`, isDeaf ? /failed: /.test(tone.e) : tone.e === '' && tone.took > 2900 && tone.took < 9000, tone.e)
+  ok(`a clip: opened in ${open} ms, over after ${tone.took} ms`, isDeaf ? /failed: /.test(tone.e) : tone.e === '' && tone.took > 8800 && tone.took < 15000, tone.e)
   const words = await heard(box.say('The app now waits ten seconds. Crème "brûlée" costs $(Get-Date); exit `n \' €5.'))
   ok(`words: over after ${words.took} ms`, isDeaf ? /failed: /.test(words.e) : words.e === '' && words.took > 1500, words.e)
   const last = heard(box.play(base64))

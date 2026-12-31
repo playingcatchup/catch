@@ -7,7 +7,7 @@ import { isKept, tidy } from './paths'
 // Finding files on Windows. The Mac's own commands do this there; here he asks Claude's own file reader, so nothing extra
 // runs or has to be installed. It only reads, never follows a link, and out of time it stops with what it has.
 
-const DROSS = new Set(['node_modules', 'dist', 'build', 'out', 'coverage', 'Pods', 'DerivedData', '__pycache__', 'vendor'])
+const DROSS = new Set(['node_modules', 'dist', 'build', 'out', 'coverage', 'Pods', 'DerivedData', '__pycache__', 'vendor', 'obj', 'venv', 'site-packages'])
 const AT_ONCE = 32
 
 type Found = { path: string; size: number; at: number; isFolder: boolean }

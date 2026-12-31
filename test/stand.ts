@@ -49,6 +49,8 @@ export function stand(on: any, opt: { replies?: any[]; noWindow?: boolean; muted
   on('store.keys', () => ({ value: Object.keys(log.stored) }))
   on('store.delete', (_: unknown, e: any) => { delete log.stored[e.key]; return { value: undefined } })
   on('process.run', (_: unknown, e: any) => {
+    // A Mac's own command doesn't exist on Windows.
+    if (opt.platform === 'windows' && e.argv[0].startsWith('/')) throw new Error(`no ${e.argv[0]} here`)
     log.ran.push(e.argv)
     const run = e.argv[0], out = (stdout: string) => ({ value: { exitCode: 0, stderr: '', stdout } })
     const last = e.argv.lastIndexOf('-f') + 1, when = (paths: string[]) => out(paths.map(p => `${log.changed[p] ?? 1}|${p}\n`).join(''))
