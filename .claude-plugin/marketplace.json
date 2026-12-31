@@ -1,0 +1,8 @@
+{
+  "name": "playingcatchup",
+  "owner": { "name": "CatchUp" },
+  "metadata": { "description": "Catch, the rabbit who explains what Claude just changed." },
+  "plugins": [
+    { "name": "catch", "source": "./plugins/catch", "description": "Catch sits beside your Claude chats and explains what changed, out loud and with pictures." }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "name": "catch",
+  "version": "1.0.0",
+  "description": "Catch sits beside your Claude chats, counts what changed, and explains anything you point at, out loud, with pictures.",
+  "author": { "name": "CatchUp" },
+  "types": "./types/index.d.ts",
+  "engines": { "claude-code": ">=2.1.358" },
+  "network": { "hosts": ["pqvkokbqzjmltqfkfepe.supabase.co"] }
+}
