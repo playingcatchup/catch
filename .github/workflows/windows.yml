@@ -1,56 +1,68 @@
+# Catch on a real Windows computer: his tests, then his real folders, player and voice, then adding him the way people do.
 name: windows
 on:
   push:
-    branches: [windows]
+    branches: [main, windows]
+  pull_request:
 permissions:
   contents: read
+env:
+  CLAUDE: '@anthropic-ai/claude-code@2.1.358'
 jobs:
-  app:
+  files:
     runs-on: windows-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - run: npm install -g @anthropic-ai/claude-code@2.1.358
-      - name: how things are spelled
+      - run: npm install -g $env:CLAUDE
+      - name: his tests
         shell: pwsh
         run: |
-          mkdir "$HOME/probe folder" | Out-Null; "const a = 1" | Set-Content "$HOME/probe folder/a.ts"
-          cmd /c mklink /J "$HOME\probe-junction" "$HOME\probe folder"
-          claude --version
-          cd $HOME
-          $null | claude --plugin-dir "$env:GITHUB_WORKSPACE\test\probe" -p "/probe"
-      - name: today's tests, on Windows
+          Copy-Item -Recurse plugins/catch w; mkdir w/test | Out-Null; Copy-Item test/*.ts, test/*.tsx w/test
+          claude plugin validate .
+          claude plugin test w 2>&1 | Tee-Object tests.txt | Select-Object -Last 40
+          if (-not (Select-String -Path tests.txt -Pattern '^\s*0 fail' -Quiet) -or (Select-String -Path tests.txt -Pattern '^\(fail\)' -Quiet)) { exit 1 }
+      - name: real folders
         if: always()
         shell: pwsh
         run: |
-          mkdir w, w/test | Out-Null; Copy-Item -Recurse plugins/catch/* w; Copy-Item -Recurse plugins/catch/.claude-plugin w; Copy-Item test/*.tsx w/test
-          claude plugin validate .; claude plugin test w 2>&1 | Select-Object -Last 25
-      - name: added from GitHub, with and without git
-        if: always()
-        shell: pwsh
-        run: |
-          claude plugin install catch --marketplace playingcatchup/catch; claude plugin list
-          $null | claude -p "/catch"
-          claude plugin uninstall catch@playingcatchup; claude plugin marketplace remove playingcatchup
-          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'Git' }) -join ';'
-          (Get-Command git -ErrorAction SilentlyContinue) ?? 'git is gone'
-          claude plugin install catch --marketplace playingcatchup/catch; claude plugin list
+          $utf8 = [Text.UTF8Encoding]::new($false)
+          function put($path, $text) { mkdir (Split-Path "$HOME\$path") -Force | Out-Null; [IO.File]::WriteAllText("$HOME\$path", $text, $utf8) }
+          put 'shop\login.ts' "const a = 1`r`n// the zebra waits here`r`n"; put 'shop\old.ts' 'an old zebra'; put 'shop\.env' 'KEY=zebra'; put 'shop\api-keys.ts' 'KEY=zebra'
+          put 'shop\node_modules\x\z.js' 'zebra'; put 'my shop\src\deep.cs' "// a zebra, deep down`n"; put 'Documents\taxes.ts' 'private zebra'; put 'shop-copy\login.ts' 'copied zebra'
+          (Get-Item "$HOME\shop\old.ts").LastWriteTime = (Get-Date).AddDays(-3)
+          cmd /c mklink /J "$HOME\shop\linked" "$HOME\Documents"
+          git -C "$HOME\shop" init -q; git -C "$HOME\my shop" init -q; Set-Content "$HOME\shop-copy\.git" 'gitdir: ../shop/.git/worktrees/x'
+          git -C "$HOME\shop" add login.ts; $env:GIT_COMMITTER_DATE = '2026-12-09T12:00:00'; git -C "$HOME\shop" -c user.name=x -c user.email=x@x.test commit -qm x
+          Copy-Item -Recurse plugins/catch real; Copy-Item test/windows/real.ts real/hooks; Copy-Item test/windows/tone.mp3 real/assets
+          Set-Content real/hooks/hooks.json '{ "modules": ["./real.ts"] }'
+          mkdir D:\work\shop | Out-Null; $root = $PWD; Push-Location D:\work\shop
+          $null | claude --plugin-dir "$root\real" -p '/real files' | Tee-Object "$root\files.txt"
+          Pop-Location
+          if ((Select-String -Path files.txt -Pattern '^FAIL' -Quiet) -or -not (Select-String -Path files.txt -Pattern 'end of files' -Quiet)) { exit 1 }
   sound:
     runs-on: windows-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - name: sound with no speakers
-        shell: powershell
-        run: .\test\probe\sound.ps1
-      - uses: LABSN/sound-ci-helpers@v1
-        continue-on-error: true
-      - name: sound with a virtual speaker, recorded
-        shell: powershell
+      - run: npm install -g $env:CLAUDE
+      - name: a computer with no speakers
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse plugins/catch real; Copy-Item test/windows/real.ts real/hooks; Copy-Item test/windows/tone.mp3 real/assets
+          Set-Content real/hooks/hooks.json '{ "modules": ["./real.ts"] }'
+          $null | claude --plugin-dir "$PWD\real" -p '/real deaf' | Tee-Object deaf.txt
+          $null | claude --plugin-dir "$PWD\plugins\catch" -p '/catch check'
+          if ((Select-String -Path deaf.txt -Pattern '^FAIL' -Quiet) -or -not (Select-String -Path deaf.txt -Pattern 'end of deaf' -Quiet)) { exit 1 }
+      # A pretend speaker that can be recorded.
+      - uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1
+      - name: a computer with speakers, recorded
+        shell: pwsh
         run: |
           pip install --quiet sounddevice numpy
-          python -c "import sounddevice as s; print(s.query_devices())"
-          $rec = Start-Process python -ArgumentList 'test\probe\hear.py' -PassThru -NoNewWindow
+          $rec = Start-Process python -ArgumentList 'test\windows\hear.py' -PassThru -NoNewWindow -RedirectStandardOutput heard.txt
           Start-Sleep 3
-          .\test\probe\sound.ps1
-          $rec.WaitForExit()
+          $null | claude --plugin-dir "$PWD\real" -p '/real sound' | Tee-Object sound.txt
+          $null | claude --plugin-dir "$PWD\plugins\catch" -p '/catch check'
+          $rec.WaitForExit(); Get-Content heard.txt
+          if ((Select-String -Path sound.txt -Pattern '^FAIL' -Quiet) -or -not (Select-String -Path sound.txt -Pattern 'end of sound' -Quiet)) { exit 1 }

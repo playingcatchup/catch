@@ -1,6 +1,6 @@
 {
   "name": "catch",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Catch sits beside your Claude chats, counts what changed, and explains anything you point at, out loud, with pictures.",
   "author": { "name": "CatchUp" },
   "types": "./types/index.d.ts",

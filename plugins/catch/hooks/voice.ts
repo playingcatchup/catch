@@ -1,8 +1,8 @@
 import type { EngineInterface } from 'claude-code'
 
 // Catch's real voice. He's recorded by CatchUp's own service, for people with an invite code: so many stories a day each.
-// It's sent the lines he's about to say and nothing else. Without a code, or past the limit, the Mac's voice reads instead.
-// Always the same way: plain text, numbers in words, one take. A story is asked for once and played again from this Mac.
+// It's sent the lines he's about to say and nothing else. Without a code, or past the limit, the computer's own voice reads instead.
+// Always the same way: plain text, numbers in words, one take. A story is asked for once and played again from this computer.
 
 const SERVICE = 'https://pqvkokbqzjmltqfkfepe.supabase.co/functions/v1/catch-voice'
 /** The longest story the service takes, in letters. A normal one is 400 to 500. */
@@ -12,7 +12,7 @@ const ROOM = 2_800_000
 
 type Shelf = { at: number; lines: Record<string, string> }
 
-/** The name a value is saved under for this chat alone. What a plugin saves is shared by every chat on the Mac. */
+/** The name a value is saved under for this chat alone. What a plugin saves is shared by every chat on the computer. */
 export async function own($: EngineInterface, what: string): Promise<string> {
   return `${what}:${await $.session.id()}`
 }
@@ -111,8 +111,8 @@ async function record($: EngineInterface, lines: string[], code: string): Promis
 }
 
 /**
- * Has every line ready to play in his voice, or says why not; then the Mac reads the whole story, so there are never two
- * voices in one. `canAsk` is false when the story was recorded before: then it's only looked for on this Mac.
+ * Has every line ready to play in his voice, or says why not; then the computer reads the whole story, so there are never two
+ * voices in one. `canAsk` is false when the story was recorded before: then it's only looked for on this computer.
  */
 export async function voiced($: EngineInterface, says: string[], canAsk: boolean): Promise<string> {
   const lines = says.map(aloud), isReady = () => lines.every(l => clips.has(l))

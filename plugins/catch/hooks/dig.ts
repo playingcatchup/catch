@@ -1,8 +1,10 @@
 import type { ApiContentBlock, ApiMessage, EngineInterface } from 'claude-code'
 
-import { isProject, isSecret } from './changes'
+import { fromHome, isProject, isSecret } from './changes'
+import { isWindows, tidy } from './paths'
+import { linesWith, place, shelves } from './windows'
 
-// "Explain some old code": he looks for it himself, read-only, in the projects on this Mac. He never opens a file that could hold a key.
+// "Explain some old code": he looks for it himself, read-only, in the projects on this computer. He never opens a file that could hold a key.
 
 const TOOLS = [
   { name: 'find', description: 'Finds lines of code. folder is one of the project folders, or "everywhere" for all of them except the copies. Give 1 to 4 words the code itself would use, not the words of the question. Files matching the most words come first.', inputSchema: { type: 'object', required: ['folder', 'words'], properties: { folder: { type: 'string' }, words: { type: 'array', items: { type: 'string' } } } } },
@@ -25,17 +27,19 @@ export const why = (r: { reason: string; status?: number | null; error?: string 
 
 export type Project = { path: string; isCopy: boolean; touched: string }
 
-/** A path as its owner would say it: from home, or whole when it's somewhere else. */
-const fromHome = (path: string, home: string) => (path.startsWith(`${home}/`) ? path.slice(home.length + 1) : path)
+/** The folders that could be projects, as "Directory|when|path". */
+async function listed($: EngineInterface, home: string): Promise<string> {
+  if (isWindows(home)) return shelves($, home)
+  const guarded = ['Library', 'Documents', 'Desktop', 'Downloads', 'Movies', 'Music', 'Pictures', 'Applications', 'Public', 'node_modules'].flatMap((n, i) => (i ? ['-o', '-name', n] : ['-name', n]))
+  const found = await $.process.run(['/usr/bin/find', home, '-maxdepth', '4', '(', ...guarded, ')', '-prune', '-o', '-name', '.git', '-print', '-prune', '-o', '-type', 'd', '-depth', '1', '-print'], { timeoutMs: 12000 })
+  const all = found.stdout.split('\n').filter(Boolean)
+  return all.length ? (await $.process.run(['/usr/bin/stat', '-f', '%HT|%m|%N', ...all], { timeoutMs: 6000 })).stdout : ''
+}
 
 /** Every project near home, this chat's own first, then newest first. A copy is a second checkout of the same repository. */
 export async function projects($: EngineInterface, home: string, mine: string[]): Promise<Project[]> {
-  const guarded = ['Library', 'Documents', 'Desktop', 'Downloads', 'Movies', 'Music', 'Pictures', 'Applications', 'Public', 'node_modules'].flatMap((n, i) => (i ? ['-o', '-name', n] : ['-name', n]))
-  const found = await $.process.run(['/usr/bin/find', home, '-maxdepth', '4', '(', ...guarded, ')', '-prune', '-o', '-name', '.git', '-print', '-prune', '-o', '-type', 'd', '-depth', '1', '-print'], { timeoutMs: 12000 })
-  const all = found.stdout.split('\n').filter(Boolean), copies = new Set<string>(), paths = new Set<string>()
-  const about = all.length ? await $.process.run(['/usr/bin/stat', '-f', '%HT|%m|%N', ...all], { timeoutMs: 6000 }) : { stdout: '' }
-  const touched = new Map<string, number>()
-  for (const line of about.stdout.split('\n')) {
+  const copies = new Set<string>(), paths = new Set<string>(), touched = new Map<string, number>()
+  for (const line of (await listed($, home)).split('\n')) {
     const [kind, when, name = ''] = line.split('|'), path = name.replace(/\/\.git$/, '')
     if (!isProject(path, home) || isSecret(fromHome(path, home))) continue
     paths.add(path)
@@ -53,9 +57,10 @@ export const everywhere = (list: Project[]) => list.filter(p => !p.isCopy && !li
 
 /** One search, best files first, without the ones that could hold a key. */
 export async function search($: EngineInterface, folders: string[], words: string[], home: string) {
-  const hit = await $.process.run(['/bin/sh', '-c', SEARCH, 'sh', words.join('\n'), folders.length > 1 ? CODE : NOTES, ...folders, '(', ...SKIP, ')', '-prune', '-o'], { timeoutMs: 30000 })
+  const kinds = folders.length > 1 ? CODE : NOTES
+  const lines = isWindows(home) ? await linesWith($, folders, words, kinds, home) : (await $.process.run(['/bin/sh', '-c', SEARCH, 'sh', words.join('\n'), kinds, ...folders, '(', ...SKIP, ')', '-prune', '-o'], { timeoutMs: 30000 })).stdout
   const files = new Map<string, { lines: string[]; hits: Set<string> }>()
-  for (const line of hit.stdout.split('\n')) {
+  for (const line of lines.split('\n')) {
     const at = line.match(/^(.+?):(\d+):(.*)$/), root = at && folders.find(f => at[1]!.startsWith(`${f}/`))
     if (!at || !root || isSecret(fromHome(at[1]!, home))) continue
     const file = files.get(at[1]!) ?? { lines: [], hits: new Set<string>() }, low = at[3]!.toLowerCase(), isNew = words.filter(w => low.includes(w.toLowerCase()) && !file.hits.has(w))
@@ -73,18 +78,19 @@ export async function dig($: EngineInterface, question: string, around: string, 
   const list = await projects($, home, mine), folders = list.map(p => p.path), read: string[] = []
   const run = async (name: string, input: any): Promise<string> => {
     if (name === 'find') {
-      const asked = String(input.folder).replace(/\/+$/, ''), where = asked === 'everywhere' ? everywhere(list) : folders.filter(f => f === asked)
+      const named = String(input.folder), asked = (isWindows(home) ? tidy(named, home) : named).replace(/\/+$/, ''), where = asked === 'everywhere' ? everywhere(list) : folders.filter(f => f === asked)
       if (!where.length) return 'Not one of the folders.'
       const words = (Array.isArray(input.words) ? input.words : []).map(String).filter((w: string) => w.length > 2).slice(0, 4)
       if (!words.length) return 'Give at least one word of three letters or more.'
       return search($, where, words, home)
     }
-    const path = String(input.path)
+    // Windows can spell one file many ways, so there it's the file it really is that has to be allowed.
+    const path = isWindows(home) ? ((await place($, String(input.path), home))?.path ?? '..') : String(input.path)
     if (path.includes('..') || isSecret(fromHome(path, home)) || !folders.some(f => path.startsWith(`${f}/`))) return 'That file is off limits.'
     const from = Math.max(1, Number(input.from) || 1), text = await $.fs.read(path)
     const part = String(text).split('\n').slice(from - 1, from + 139).join('\n').slice(0, 9000)
     if (!part) return 'Nothing there.'
-    const project = list.filter(p => path.startsWith(`${p.path}/`)).at(-1)!, saved = await $.process.run(['/usr/bin/git', '-C', project.path, 'log', '-1', '--format=%cs', '--', path], { timeoutMs: 5000 }).then(r => r.stdout.trim(), () => '')
+    const project = list.filter(p => path.startsWith(`${p.path}/`)).at(-1)!, saved = await $.process.run([isWindows(home) ? 'git' : '/usr/bin/git', '-C', project.path, 'log', '-1', '--format=%cs', '--', path], { timeoutMs: 5000 }).then(r => r.stdout.trim(), () => '')
     read.push(`From ${project.path.split('/').at(-1)}, a version last changed on ${day(saved || project.touched)}:\n${part}`)
     return part
   }

@@ -7,9 +7,9 @@ export type Story = { title: string; parts: Part[] }
 /** The last one he made. `covers` is what comes off the pile, but only once it's been heard to the end. */
 export type Told = Story & {
   covers?: { files: string[]; at?: Record<string, number>; upTo: string | null }
-  /** Who reads it: his own voice, or the Mac when that couldn't be made. Missing: not asked for yet, so nothing's been spent. */
+  /** Who reads it: his own voice, or the computer ('mac', on Windows too) when that couldn't be made. Missing: not asked for yet, so nothing's been spent. */
   voice?: 'catch' | 'mac'
-  /** Why the Mac reads it, in the voice service's own word. */
+  /** Why the computer reads it, in the voice service's own word. */
   whyMac?: string
   /** Heard to the end. Until then it's the one that shows when Catch is opened. */
   isHeard?: boolean
@@ -23,13 +23,14 @@ export type Screen =
   /** Making it. `said` is what they typed, if they typed it. */
   | { v: 'work'; said: string; isDigging: boolean; isVoicing?: boolean }
   | { v: 'ready' }
-  | { v: 'tell'; part: number; take: number }
+  /** `isSilent`: no sound came out, so the words are shown. */
+  | { v: 'tell'; part: number; take: number; isSilent?: boolean }
   | { v: 'more' }
   | { v: 'failed'; why: 'lost' | 'unsure' | 'broke' | 'nothing' }
 
 /**
  * Changed code files he hasn't told them about yet, and the last message they were caught up to.
- * `at` is when each last changed, by the Mac's own record; `seen` is the same for files already told, so one edit noticed twice isn't news twice.
+ * `at` is when each last changed, by the computer's own record; `seen` is the same for files already told, so one edit noticed twice isn't news twice.
  */
 export type Pile = { files: string[]; at?: Record<string, number>; seen?: Record<string, number>; isNew: boolean; upTo: string | null }
 

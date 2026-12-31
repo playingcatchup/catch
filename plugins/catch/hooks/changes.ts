@@ -1,21 +1,27 @@
-// What counts as a change: a code file on this Mac that Claude created or edited in this chat, counted once until they look.
+import { isKept, isWindows } from './paths'
+
+// What counts as a change: a code file on this computer that Claude created or edited in this chat, counted once until they look.
 // Claude mostly edits through the shell, so after each command the folders it named are checked for files that really changed.
 
-const KINDS = 'ts|tsx|js|jsx|mjs|cjs|py|sh|sql|swift|kt|java|rb|go|rs|html|css|scss|vue|svelte|yml|yaml|toml|json'
+const KINDS = 'ts|tsx|js|jsx|mjs|cjs|py|sh|sql|swift|kt|java|rb|go|rs|html|css|scss|vue|svelte|yml|yaml|toml|json|cs|cpp|c|h|php|dart|ps1'
 const SKIP = ['node_modules', 'dist', 'build', 'out', 'coverage', 'Pods', 'DerivedData', '__pycache__', 'vendor', '.*']
 const PRIVATE = new Set(['Library', 'Documents', 'Desktop', 'Downloads', 'Movies', 'Music', 'Pictures', 'Applications', 'Public'])
 
 /** Claude often works in a second copy of a project, kept in a hidden folder inside it. For every check here, that copy is the project. */
 const flat = (path: string) => path.replace(/(^|\/)\.claude\/worktrees\/[^/]+(?=\/|$)/g, '')
 const isInside = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`)
+/** A path as its owner would say it: from home, or whole when it's somewhere else. */
+export const fromHome = (path: string, home: string) => (home && path.startsWith(`${home}/`) ? path.slice(home.length + 1) : path)
 
 /**
  * A folder worth looking in: inside a project under home, never home itself, a hidden folder, or one macOS guards.
  * `own` is the folder this chat is open in. They chose it, so it counts in Documents, or on another disk, too.
+ * On Windows, OneDrive can hold Documents and the rest, so there it's not counted as a step of its own.
  */
 export const isProject = (path: string, home: string, own = '') => {
   const real = flat(path), isOwn = own !== '' && isInside(path, own) && !isInside(home, own), isHome = real.startsWith(`${home}/`)
-  const parts = (isHome ? real.slice(home.length + 1) : isOwn ? real : '').split('/').filter(Boolean), isOpen = isHome && !PRIVATE.has(parts[0] ?? '')
+  const steps = (isHome ? real.slice(home.length + 1) : isOwn && !real.startsWith('//') ? real : '').split('/').filter(Boolean)
+  const isOpen = isHome && !(isWindows(home) ? isKept(steps[0] ?? '') : PRIVATE.has(steps[0] ?? '')), parts = isHome && isWindows(home) && /^onedrive/i.test(steps[0] ?? '') ? steps.slice(1) : steps
   return parts.length >= (isOpen ? 1 : parts[0] === 'Volumes' ? 3 : 2) && (isOpen || isOwn) && !parts.some(p => p.startsWith('.'))
 }
 export const isCode = (path: string) => new RegExp(`\\.(${KINDS})$`).test(path) && !flat(path).split('/').some(p => p.startsWith('.') || SKIP.includes(p))
@@ -26,8 +32,8 @@ export const isSecret = (path: string) =>
 
 /** The project folders a command names. One in quotes can have spaces in it, or be a whole command, so it's read both ways; `look` keeps the ones that are really there. */
 export function foldersIn(command: string, home: string, own = ''): string[] {
-  const found = new Set<string>(), text = command.slice(0, 20000)
-  const quoted = [...text.matchAll(/"((?:~|\/)[^"\n]*)"|'((?:~|\/)[^'\n]*)'/g)].map(m => m[1] ?? m[2]!), bare = [...text.matchAll(/(?:^|[\s"'=:(>])((?:~|\/)(?:[\w.@+~/-]|\\ )*[*?[{]?)/g)].map(m => m[1]!.replace(/\\ /g, ' '))
+  const found = new Set<string>(), text = command.slice(0, 20000), root = isWindows(home) ? '(?:~|[A-Z]:(?=\\/)|\\/)' : '(?:~|\\/)'
+  const quoted = [...text.matchAll(new RegExp(`"(${root}[^"\\n]*)"|'(${root}[^'\\n]*)'`, 'g'))].map(m => m[1] ?? m[2]!), bare = [...text.matchAll(new RegExp(`(?:^|[\\s"'=:(>])(${root}(?:[\\w.@+~/-]|\\\\ )*[*?[{]?)`, 'g'))].map(m => m[1]!.replace(/\\ /g, ' '))
   for (const raw of [...quoted, ...bare]) {
     // "src/**/*.ts" is everything in src.
     const star = raw.search(/[*?[{]/), path = (star < 0 ? raw : raw.slice(0, raw.lastIndexOf('/', star))).replace(/^~(?=\/|$)/, home).replace(/\/+$/, ''), folder = /\/[^/]*\.[A-Za-z]\w{0,5}$/.test(path) ? path.slice(0, path.lastIndexOf('/')) : path
@@ -55,8 +61,8 @@ export const isAboutCatch = (text: string) =>
   text.length < 240 && text.split(/[.!?\n]+/).filter(s => s.trim()).every(s => /\b(catch|he|him|his)\b/i.test(s) && /\b(open\w*|right|panel|start\w*|ready|waiting|working on|making|asking|play\w*)\b/i.test(s))
 
 /** The changed files worth reading aloud from: real code first, tests and settings left out, six at most. */
-export const worthReading = (files: string[]) =>
-  files.filter(f => !isSecret(f.split('/').slice(3).join('/')) && !/(^|\/)(tests?|__tests__)\/|\.(test|spec)\.|\.(json|ya?ml|toml|css|scss)$/i.test(f)).slice(-6)
+export const worthReading = (files: string[], home: string) =>
+  files.filter(f => !isSecret(fromHome(f, home)) && !/(^|\/)(tests?|__tests__)\/|\.(test|spec)\.|\.(json|ya?ml|toml|css|scss)$/i.test(f)).slice(-6)
 
 /** The top of a file, then the notes written further down it: what it's for, in the words of whoever wrote it. */
 const gist = (code: string, room: number) => {
