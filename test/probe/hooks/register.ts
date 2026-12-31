@@ -4,7 +4,7 @@ export const register: Register = on => {
   on('command.run', { command: 'probe' }, async ($, e) => {
     const out: Record<string, unknown> = {}, args = String((e as { args?: string }).args ?? '').trim()
     const go = async (name: string, f: () => Promise<unknown>) => { const t = Date.now(); try { out[name] = await f() } catch (error) { out[name] = `NO: ${String(error).slice(0, 300)}` } out[name] = [out[name], `${Date.now() - t}ms`] }
-    const home = await (($ as any).env?.get?.('USERPROFILE') ?? Promise.resolve('no env')).catch((x: unknown) => String(x))
+    const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
     const slashed = String(home).replace(/\\/g, '/')
     await go('info', async () => { const { platform } = await $.session.info(); return { platform, root: $.plugin.root, cwd: await $.session.cwd(), home, args } })
     await go('list back', async () => (await $.fs.list(String(home))).length)
