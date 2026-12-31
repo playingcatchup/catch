@@ -311,16 +311,18 @@ async function greet($: EngineInterface) {
 
 /** What Catch can tell whoever is helping from far away: nothing about the person's work, and no folder names. */
 async function checkup($: EngineInterface): Promise<string> {
+  // From where a path starts to the end of the line: a name with a space in it can't be told from the words after it.
+  const hide = (text: string) => text.replace(/(?:\b[A-Za-z]:[\\/]|\\\\|(?<!\w)~?[\\/](?=[^\s\\/]+[\\/])).*/g, 'a folder')
   const { version } = JSON.parse(String(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`))) as { version: string }
   const opened = (await $.store.get('lastOpen')) as { isPlaced: boolean; why: string; surfaces: string[] } | undefined, made = (await $.store.get('lastMade')) as { how: string; seconds: number } | undefined
   const sound = system === 'windows' ? (await tryHearing($)) || 'plays' : 'the Mac\'s own', hasCode = !!(await $.store.get('code'))
   return [
     `Catch ${version}, Claude Code ${(await $.session.version()).version}, ${system}`,
-    `Sound: ${sound}`,
+    `Sound: ${hide(sound)}`,
     `Invite: ${hasCode ? 'saved' : 'none'}`,
-    `Panel: ${opened ? (opened.isPlaced ? 'opened' : `didn't open, ${opened.why}`) + ` (${opened.surfaces.join(', ') || 'nothing on screen'})` : 'not opened yet'}`,
-    `Last story: ${made ? `${made.how}, ${made.seconds} seconds` : 'none yet'}`,
-  ].join('\n').replace(/(?:[A-Za-z]:)?[\\/][^\s"'(),:]+[\\/][^\s"'(),:]*/g, 'a folder')
+    `Panel: ${opened ? (opened.isPlaced ? 'opened' : `didn't open, ${hide(opened.why)}`) + ` (${opened.surfaces.join(', ') || 'nothing on screen'})` : 'not opened yet'}`,
+    `Last story: ${made ? `${made.seconds} seconds, ${hide(made.how)}` : 'none yet'}`,
+  ].join('\n')
 }
 
 /* ---------- counting ---------- */

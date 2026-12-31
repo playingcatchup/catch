@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { foldersIn, isProject, worthReading } from '../hooks/changes'
+import { search } from '../hooks/dig'
 import { tidy, tidyCommand } from '../hooks/paths'
 import { callAndSay, CODE, GOOD, LAST, mod, settle, stand, words } from './stand'
 
@@ -27,7 +28,7 @@ function windows(on: any, opt: Parameters<typeof stand>[1] & { files?: Record<st
   on('process.open', (_: unknown, e: any) => { log.ran.push(e.argv); holds++; answers = []; waiting = undefined; return { value: { token: `t${holds}` } } })
   on('process.send', (_: unknown, e: any) => {
     const [what, rest] = e.text.trimEnd().split(/ (.*)/s); told.push(what)
-    if (what === 'try') return answer(opt.sound ? (opt.sound === 'held' ? { stream: 'stdout', text: 'done\r\n' } : { stream: 'stdout', text: 'failed: no speakers in C:\\Users\\Someone\\shop\r\n' }) : { stream: 'stdout', text: 'done\r\n' }), { value: undefined }
+    if (what === 'try') return answer(opt.sound ? (opt.sound === 'held' ? { stream: 'stdout', text: 'done\r\n' } : { stream: 'stdout', text: 'failed: no speakers in C:\\Users\\Someone Else\\My Projects\\shop\\a.ts\r\n' }) : { stream: 'stdout', text: 'done\r\n' }), { value: undefined }
     if (what === 'play') { log.spoken.push(atob(rest)); log.by.push('his') } else if (opt.sound !== 'silent') { log.spoken.push(rest); log.by.push('pc') }
     if (opt.sound === 'silent') answer({ stream: 'stdout', text: 'failed: no speakers\r\n' })
     // In two pieces, as a pipe may well hand it over.
@@ -46,7 +47,7 @@ test('Windows: one place is spelled one way, and nowhere else is let in', () => 
   expect(isProject(tidy('\\\\server\\share\\shop'), WIN, tidy('\\\\server\\share\\shop'))).toBe(false)
   for (const p of ['Documents/taxes', 'documents/taxes', 'AppData/Roaming/x', 'OneDrive/x', 'OneDrive - Work/Desktop/x', 'Saved Games/x', '.ssh/x']) expect([p, isProject(`${WIN}/${p}`, WIN)]).toEqual([p, false])
   for (const p of ['shop', 'source/repos/shop']) expect([p, isProject(`${WIN}/${p}`, WIN)]).toEqual([p, true])
-  for (const p of [`${WIN}/Documents/GitHub/shop`, `${WIN}/OneDrive/Documents/shop`, 'D:/shop']) expect([p, isProject(p, WIN, p)]).toEqual([p, true])
+  for (const p of [`${WIN}/Documents/GitHub/shop`, `${WIN}/OneDrive/Documents/shop`, `${WIN}/OneDrive/shop`, `${WIN}/OneDrive - Work/shop/src`, 'D:/shop']) expect([p, isProject(p, WIN, p)]).toEqual([p, true])
   for (const p of ['D:/', 'C:/', 'C:/Users', WIN, `${WIN}/Documents`, `${WIN}/OneDrive`, `${WIN}/OneDrive/Documents`]) expect([p, isProject(p.replace(/\/$/, ''), WIN, p.replace(/\/$/, ''))]).toEqual([p, false])
   expect(worthReading([`${WIN}/shop/a.ts`, 'D:/shop/secrets/x.ts', 'D:/shop/b.cs', `${WIN}/shop/.env.ts`], WIN)).toEqual([`${WIN}/shop/a.ts`, 'D:/shop/b.cs'])
 })
@@ -139,6 +140,24 @@ test('Windows: "/catch check" says how he is, and never where or what they work 
   expect(text).toContain('windows')
   expect(text).toContain('Sound: failed: no speakers in a folder')
   expect(text).toContain('Invite: saved')
-  expect(text).not.toContain('Someone')
+  for (const no of ['Someone', 'Else', 'Projects', 'shop']) expect(text).not.toContain(no)
   expect(text).not.toContain(CODE)
+})
+
+test('Windows: a project named like one of Windows\' own folders is still found', async ($, on) => {
+  const log = windows(on, { files: { [`${WIN}/source/repos/contacts/.git/HEAD`]: '', [`${WIN}/source/repos/contacts/sync.ts`]: 'zebra', [`${WIN}/Contacts/x/.git/HEAD`]: '' }, replies: ['NOT FOUND'] }); await mod($)
+  await $.command.run({ command: 'catch', args: 'how does contacts sync work' } as any); await settle(120)
+  const said = JSON.stringify(log.asked)
+  expect(said).toContain(`${WIN}/source/repos/contacts (`)
+  expect(said).not.toContain(`${WIN}/Contacts/x`)
+})
+
+test('Windows: git never runs from the project, where a program with its name could sit', async ($, on) => {
+  const log = windows(on, { replies: [{ calls: [{ type: 'tool_use', id: 'r', name: 'read', input: { path: `${WIN}/shop/login.ts` } }] }, 'FOUND', GOOD] }); await mod($)
+  await $.command.run({ command: 'catch', args: 'how does login work' } as any); await settle(120)
+  expect(log.gitFrom).toEqual(['C:\\Windows'])
+})
+
+test('Windows: a search that runs out of time says where it hasn\'t looked', async () => {
+  expect(await search({} as any, [`${WIN}/a`, `${WIN}/b`], ['zebra'], WIN, 0)).toMatch(/so far[^]*Time ran out[^]*\/a\n[^]*\/b$/)
 })
