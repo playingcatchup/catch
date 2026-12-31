@@ -26,7 +26,7 @@ async function files($: EngineInterface, home: string) {
   const use = (name: string, input: object, n = 0) => ({ type: 'tool_use', id: `${name}${n}`, name, input })
   const turns = [[use('find', { folder: 'everywhere', words: ['zebra'] })], [...good, ...off].map((path, n) => use('read', { path }, n)), []]
   // Everything he reaches for is the real one, except Claude.
-  const scripted = { fs: { list: (p: string) => $.fs.list(p), stat: (p: string, o: any) => $.fs.stat(p, o), read: (p: string) => $.fs.read(p) }, process: { run: (a: string[], o: any) => $.process.run(a, o) }, model: { complete: async (e: any) => {
+  const scripted = { fs: { list: (p: string) => $.fs.list(p), stat: (p: string, o: any) => $.fs.stat(p, o), read: (p: string) => $.fs.read(p) }, process: { run: (a: string[], o: any) => $.process.run(a, o) }, env: { get: () => $.env.get('SystemRoot') }, model: { complete: async (e: any) => {
     const last = e.prompt.at(-1).content
     if (last[0].type === 'tool_result') told.push(...last.map((r: any) => r.content[0].text))
     const calls = turns.shift() ?? []
@@ -38,6 +38,9 @@ async function files($: EngineInterface, home: string) {
   good.forEach((p, i) => ok(`reads ${p}`, (told[1 + i] ?? '').includes('zebra'), told[1 + i] ?? 'nothing'))
   off.forEach((p, i) => ok(`won't open ${p}`, /off limits|Nothing there|Couldn't/.test(told[1 + good.length + i] ?? '') && !/KEY=|private/.test(told[1 + good.length + i] ?? 'KEY='), told[1 + good.length + i] ?? 'nothing'))
   ok('git gives the date it was saved', /From shop, a version last changed on 9 December/.test(found ?? ''), (found ?? '').slice(0, 90))
+
+  const bare = await $.process.run(['git', '--version'], { timeoutMs: 5000 }).then(r => (r.stdout + r.stderr).trim(), String)
+  out.push(`note a bare git from a folder with its own git.exe runs ${/git version/.test(bare) ? 'the real one' : 'that one'}`)
 
   const [changed, quick] = await timed(() => changedOn($, [`${home}/shop`, `${home}/my shop`], Date.now() - 15 * 60000)), names = changed.map(c => c[0])
   ok(`changes seen in ${quick} ms`, names.includes(`${home}/shop/login.ts`) && names.includes(`${home}/my shop/src/deep.cs`) && !names.some(n => n.includes('node_modules') || n.includes('/.git/')), names)

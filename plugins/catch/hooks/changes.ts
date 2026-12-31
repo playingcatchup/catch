@@ -16,12 +16,12 @@ export const fromHome = (path: string, home: string) => (home && path.startsWith
 /**
  * A folder worth looking in: inside a project under home, never home itself, a hidden folder, or one macOS guards.
  * `own` is the folder this chat is open in. They chose it, so it counts in Documents, or on another disk, too.
- * On Windows, OneDrive can hold Documents and the rest, so there it's not counted as a step of its own.
+ * On Windows, OneDrive can hold Documents and the rest. Then it's not counted as a step of its own.
  */
 export const isProject = (path: string, home: string, own = '') => {
   const real = flat(path), isOwn = own !== '' && isInside(path, own) && !isInside(home, own), isHome = real.startsWith(`${home}/`)
   const steps = (isHome ? real.slice(home.length + 1) : isOwn && !real.startsWith('//') ? real : '').split('/').filter(Boolean)
-  const isOpen = isHome && !(isWindows(home) ? isKept(steps[0] ?? '') : PRIVATE.has(steps[0] ?? '')), parts = isHome && isWindows(home) && /^onedrive/i.test(steps[0] ?? '') ? steps.slice(1) : steps
+  const isOpen = isHome && !(isWindows(home) ? isKept(steps[0] ?? '') : PRIVATE.has(steps[0] ?? '')), parts = isHome && isWindows(home) && /^onedrive/i.test(steps[0] ?? '') && isKept(steps[1] ?? '') ? steps.slice(1) : steps
   return parts.length >= (isOpen ? 1 : parts[0] === 'Volumes' ? 3 : 2) && (isOpen || isOwn) && !parts.some(p => p.startsWith('.'))
 }
 export const isCode = (path: string) => new RegExp(`\\.(${KINDS})$`).test(path) && !flat(path).split('/').some(p => p.startsWith('.') || SKIP.includes(p)) && !/\/bin\/(Debug|Release)\//.test(path)

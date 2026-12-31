@@ -23,7 +23,7 @@ export const isLawful = (s: any): boolean => !s || typeof s !== 'object' || (Arr
 
 // Every sound, model call, recording, search and note is caught here: a test never plays, spends, or touches a real file.
 export function stand(on: any, opt: { replies?: any[]; noWindow?: boolean; muted?: boolean; hold?: boolean; noVoice?: boolean; voice?: string; code?: string; id?: string; platform?: string; noDaniel?: boolean; talk?: any[]; find?: string; cwd?: string; gone?: boolean; missing?: string[]; files?: Record<string, string> } = {}) {
-  const log = { spoken: [] as string[], by: [] as string[], paid: [] as any[], checked: [] as string[], toasts: [] as string[], opened: 0, asked: [] as any[], ran: [] as string[][], stored: { ...(opt.muted && { kept: { isMuted: true } }), ...(opt.code !== '' && { code: opt.code ?? CODE }) } as Record<string, any>, cut: 0, slept: [] as number[], notes: [] as string[], answer: () => {}, changed: {} as Record<string, number> }
+  const log = { gitFrom: [] as any[], spoken: [] as string[], by: [] as string[], paid: [] as any[], checked: [] as string[], toasts: [] as string[], opened: 0, asked: [] as any[], ran: [] as string[][], stored: { ...(opt.muted && { kept: { isMuted: true } }), ...(opt.code !== '' && { code: opt.code ?? CODE }) } as Record<string, any>, cut: 0, slept: [] as number[], notes: [] as string[], answer: () => {}, changed: {} as Record<string, number> }
   let tick = 0
   const replies = [...(opt.replies ?? [GOOD])]
   on('command.register', () => ({ value: { command: 'catch' } }))
@@ -49,6 +49,7 @@ export function stand(on: any, opt: { replies?: any[]; noWindow?: boolean; muted
   on('store.keys', () => ({ value: Object.keys(log.stored) }))
   on('store.delete', (_: unknown, e: any) => { delete log.stored[e.key]; return { value: undefined } })
   on('process.run', (_: unknown, e: any) => {
+    if (e.argv[0] === 'git') log.gitFrom.push(e.init?.cwd)
     // A Mac's own command doesn't exist on Windows.
     if (opt.platform === 'windows' && e.argv[0].startsWith('/')) throw new Error(`no ${e.argv[0]} here`)
     log.ran.push(e.argv)

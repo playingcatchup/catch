@@ -36,7 +36,7 @@ jobs:
           git -C "$HOME\shop" add login.ts; $env:GIT_COMMITTER_DATE = '2026-12-09T12:00:00'; git -C "$HOME\shop" -c user.name=x -c user.email=x@x.test commit -qm x
           Copy-Item -Recurse plugins/catch real; Copy-Item test/windows/real.ts real/hooks; Copy-Item test/windows/tone.mp3 real/assets
           Set-Content real/hooks/hooks.json '{ "modules": ["./real.ts"] }'
-          mkdir D:\work\shop | Out-Null; $root = $PWD; Push-Location D:\work\shop
+          mkdir D:\work\shop | Out-Null; Copy-Item C:\Windows\System32\whoami.exe D:\work\shop\git.exe; Copy-Item C:\Windows\System32\whoami.exe "$HOME\shop\git.exe"; $root = $PWD; Push-Location D:\work\shop
           $null | claude --plugin-dir "$root\real" -p '/real files' | Tee-Object "$root\files.txt"
           Pop-Location
           if ((Select-String -Path files.txt -Pattern '^FAIL' -Quiet) -or -not (Select-String -Path files.txt -Pattern 'end of files' -Quiet)) { exit 1 }

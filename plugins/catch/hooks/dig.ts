@@ -56,9 +56,9 @@ export async function projects($: EngineInterface, home: string, mine: string[])
 export const everywhere = (list: Project[]) => list.filter(p => !p.isCopy && !list.some(q => !q.isCopy && p.path.startsWith(`${q.path}/`))).map(p => p.path)
 
 /** One search, best files first, without the ones that could hold a key. */
-export async function search($: EngineInterface, folders: string[], words: string[], home: string) {
+export async function search($: EngineInterface, folders: string[], words: string[], home: string, until = Date.now() + 25000) {
   const kinds = folders.length > 1 ? CODE : NOTES
-  const lines = isWindows(home) ? await linesWith($, folders, words, kinds, home) : (await $.process.run(['/bin/sh', '-c', SEARCH, 'sh', words.join('\n'), kinds, ...folders, '(', ...SKIP, ')', '-prune', '-o'], { timeoutMs: 30000 })).stdout
+  const { lines, left } = isWindows(home) ? await linesWith($, folders, words, kinds, home, until) : { left: [] as string[], lines: (await $.process.run(['/bin/sh', '-c', SEARCH, 'sh', words.join('\n'), kinds, ...folders, '(', ...SKIP, ')', '-prune', '-o'], { timeoutMs: 30000 })).stdout }
   const files = new Map<string, { lines: string[]; hits: Set<string> }>()
   for (const line of lines.split('\n')) {
     const at = line.match(/^(.+?):(\d+):(.*)$/), root = at && folders.find(f => at[1]!.startsWith(`${f}/`))
@@ -70,7 +70,9 @@ export async function search($: EngineInterface, folders: string[], words: strin
   }
   const isNote = (path: string) => (/\.(md|html|yml)$/.test(path) ? 1 : 0)
   const best = [...files].sort(([p, a], [q, b]) => b.hits.size - a.hits.size || isNote(p) - isNote(q) || b.lines.length - a.lines.length).slice(0, 14)
-  return best.map(([path, f]) => `${path}\n${f.lines.slice(0, 5).map(l => `  ${l}`).join('\n')}`).join('\n') || 'Nothing matched.'
+  // Out of time isn't the same as not there, so he's told where he hasn't looked yet.
+  const rest = left.length ? `\nTime ran out before these were searched. Search the likeliest by name:\n${left.slice(0, 20).join('\n')}` : ''
+  return (best.map(([path, f]) => `${path}\n${f.lines.slice(0, 5).map(l => `  ${l}`).join('\n')}`).join('\n') || (rest ? 'Nothing matched so far.' : 'Nothing matched.')) + rest
 }
 
 /** Everything he read that bears on `question`, or undefined when he couldn't find it. */
@@ -90,7 +92,9 @@ export async function dig($: EngineInterface, question: string, around: string, 
     const from = Math.max(1, Number(input.from) || 1), text = await $.fs.read(path)
     const part = String(text).split('\n').slice(from - 1, from + 139).join('\n').slice(0, 9000)
     if (!part) return 'Nothing there.'
-    const project = list.filter(p => path.startsWith(`${p.path}/`)).at(-1)!, saved = await $.process.run([isWindows(home) ? 'git' : '/usr/bin/git', '-C', project.path, 'log', '-1', '--format=%cs', '--', path], { timeoutMs: 5000 }).then(r => r.stdout.trim(), () => '')
+    // Windows looks for a program in the folder it's run from first. From its own folder, that's never one a project brought along.
+    const git = isWindows(home) ? { argv: 'git', cwd: (await $.env.get('SystemRoot')) ?? 'C:\\Windows' } : { argv: '/usr/bin/git', cwd: undefined }
+    const project = list.filter(p => path.startsWith(`${p.path}/`)).at(-1)!, saved = await $.process.run([git.argv, '-C', project.path, 'log', '-1', '--format=%cs', '--', path], { timeoutMs: 5000, ...(git.cwd ? { cwd: git.cwd } : {}) }).then(r => r.stdout.trim(), () => '')
     read.push(`From ${project.path.split('/').at(-1)}, a version last changed on ${day(saved || project.touched)}:\n${part}`)
     return part
   }
